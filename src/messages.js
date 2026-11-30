@@ -80,13 +80,25 @@ export function ausfallMessages(week, langs, current = week.monday) {
       if (t.key === 'woche') mine.push(L('Wochendienst inkl. Küche + Flure', 'weekly duty incl. kitchen + hallways', `veckotjänst inkl. kök + hallar`));
       if (t.key.startsWith('bad-')) mine.push(L(`${t.title} putzen`, `clean ${tr(t.title, 'en').toLowerCase()}`, `städa ${tr(t.title, 'sv').toLowerCase()}`));
     }
+    const w = week.tasks.find((t) => t.key === 'woche');
+    const fair = w && w.fairFor
+      ? w.person === person
+        ? L(` Du hattest bisher am seltensten Intensivputz, darum bist du diesmal dran. ${w.fairFor} macht den Wochendienst dafür in der Woche danach.`,
+          ` You've had the fewest deep cleans so far, so it's your turn this time. ${w.fairFor} does the weekly duty the week after instead.`,
+          ` Du har haft minst storstäd hittills, så det är din tur den här gången. ${w.fairFor} tar veckotjänsten veckan efter i stället.`)
+        : w.fairFor === person
+          ? L(` Den Intensivputz übernimmt fair verteilt ${w.person} (hatte bisher am seltensten). Deinen Wochendienst machst du in der Woche danach, dann mit Putzkraft.`,
+            ` To keep it fair, ${w.person} does the deep clean (has had the fewest so far). You do your weekly duty the week after, with the cleaner.`,
+            ` För att det ska vara rättvist tar ${w.person} storstädningen (har haft minst hittills). Du tar din veckotjänst veckan efter, med städhjälp.`)
+          : ''
+      : '';
     msgs[person] = {
       title: L('Putzkraft fällt aus ⚠️', 'Cleaner cancelled ⚠️', `Städhjälpen inställd ⚠️`),
-      body: mine.length
+      body: (mine.length
         ? L(`Hey ${person}, die Putzkraft kommt ${when} nicht. ${wk} putzen wir selbst, du bist dran mit: ${mine.join(', ')}. ${after} rutscht der Plan um eine Woche.`,
           `Hey ${person}, the cleaner is not coming ${when}. ${wk} we clean ourselves, you're on: ${mine.join(', ')}. ${after} the rota moves back one week.`, `Hej ${person}, städhjälpen kommer inte ${when}. ${wk} städar vi själva, du har: ${mine.join(', ')}. ${after} flyttas schemat en vecka.`)
         : L(`Hey ${person}, die Putzkraft kommt ${when} nicht. Für dich ändert sich ${wkLow} nichts, aber ${afterLow} rutscht der Plan um eine Woche.`,
-          `Hey ${person}, the cleaner is not coming ${when}. Nothing changes for you ${wkLow}, but ${afterLow} the rota moves back one week.`, `Hej ${person}, städhjälpen kommer inte ${when}. För dig ändras inget ${wkLow}, men ${afterLow} flyttas schemat en vecka.`),
+          `Hey ${person}, the cleaner is not coming ${when}. Nothing changes for you ${wkLow}, but ${afterLow} the rota moves back one week.`, `Hej ${person}, städhjälpen kommer inte ${when}. För dig ändras inget ${wkLow}, men ${afterLow} flyttas schemat en vecka.`)) + fair,
     };
   }
   return msgs;

@@ -129,6 +129,8 @@ export class Putzplan extends DurableObject {
     return {
       members: await this.members(), absences: await this.absences(),
       ausfaelle: (await this.ctx.storage.get('ausfaelle')) || [], renames: (await this.ctx.storage.get('renames')) || [],
+      // Tausch & Putzkraft-Verschiebungen pro Woche: damit bei einem Ausfall fair gezählt wird, wer schon Intensivputz hatte
+      ov: Object.fromEntries([...(await this.ctx.storage.list({ prefix: 'ov:' }))].map(([k, o]) => [k.slice(3), { swaps: o.swaps, gifts: o.gifts, movedTo: o.movedTo, extra: o.extra }])),
     };
   }
 

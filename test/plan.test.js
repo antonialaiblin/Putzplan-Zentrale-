@@ -110,7 +110,7 @@ test('Ausfall-Nachricht', async () => {
   assert.match(m.Leo.body, /Mi 18\.11\./);
 });
 
-import { INITIAL_MEMBERS } from '../src/plan.js';
+import { INITIAL_MEMBERS, addDays } from '../src/plan.js';
 
 test('Urlaub: wer weg ist, wird übersprungen und ist danach dran', () => {
   const absences = [{ person: 'Toni', from: '2026-11-21', to: '2026-12-01' }]; // ganze Woche ab 23.11.
@@ -180,4 +180,60 @@ test('Erinnerung am Vortag eines WG-Meetings', async () => {
   assert.deepEqual(Object.keys(m), ['Leo', 'Simon']);
   assert.match(m.Leo.body, /morgen um 19:00 ist WG-Meeting: Party/);
   assert.match(m.Leo.body, /Bisherige Themen: Musik/);
+});
+
+test('Putzkraft-Ausfall: Intensivputz bekommt, wer bisher am seltensten dran war', async () => {
+  const { simulate } = await import('../src/plan.js');
+  // Wie live: 30.11. ist ausgefallen, dadurch wäre am 21.12. Simon mit Putzkraft dran.
+  // Leo hatte bis dahin noch keinen Intensivputz.
+  const aus = ['2026-11-30', '2026-12-21'];
+  const w = computeWeek('2026-12-21', { ausfall: true }, aus);
+  assert.equal(w.cleaner, false);
+  assert.equal(person(w, 'woche'), 'Leo');
+  assert.equal(w.tasks[0].fairFor, 'Simon');
+  assert.ok(w.tasks[0].items.some((i) => i.id === 'kueche'));
+  // Woche danach: Simon macht seinen Dienst, jetzt mit Putzkraft
+  const w2 = computeWeek('2026-12-28', {}, aus);
+  assert.equal(person(w2, 'woche'), 'Simon');
+  assert.equal(w2.cleaner, true);
+  assert.equal(w2.tasks[0].fairFor, null);
+  // danach normal weiter
+  assert.equal(person(computeWeek('2027-01-04', {}, aus), 'woche'), 'Leo');
+  // Ohne Ausfall-Flag in der Woche selbst (z.B. Vorschau) ändert sich nichts an der Anzeige "fairFor"
+  assert.equal(computeWeek('2026-12-21', {}, aus).tasks[0].fairFor, null);
+  // Niemand macht zweimal direkt hintereinander Wochendienst, auch bei mehreren Ausfällen in Folge
+  const many = ['2026-11-30', '2026-12-21', '2026-12-28', '2027-01-04'];
+  const plan = simulate({ ausfaelle: many }, '2027-02-01');
+  const seq = [...plan.values()].map((a) => a.woche);
+  for (let i = 1; i < seq.length; i++) {
+    const [m] = [...plan.keys()].slice(i, i + 1);
+    if (many.includes(m) && m >= '2026-12-07') assert.notEqual(seq[i], seq[i - 1], m);
+  }
+});
+
+test('Putzkraft-Ausfall: über ein Jahr hat niemand viel mehr Intensivputz', () => {
+  const aus = ['2026-11-30'];
+  const cnt = {};
+  let k = 0;
+  for (let m = '2026-11-09'; m <= '2027-11-29'; m = addDays(m, 7)) {
+    if (computeWeek(m, {}, aus).plannedCleaner && m >= '2026-12-07' && ++k % 2 === 0) aus.push(m); // jede 2. Putzkraft fällt aus
+    const w = computeWeek(m, { ausfall: aus.includes(m) }, aus);
+    if (!w.cleaner) cnt[person(w, 'woche')] = (cnt[person(w, 'woche')] || 0) + 1;
+  }
+  const v = Object.values(cnt);
+  assert.ok(Math.max(...v) - Math.min(...v) <= 2, JSON.stringify(cnt));
+});
+
+test('Putzkraft-Ausfall vor dem Stichtag bleibt wie er war', () => {
+  const aus = ['2026-11-30'];
+  assert.equal(person(computeWeek('2026-11-30', { ausfall: true }, aus), 'woche'), 'Johanna');
+  assert.equal(person(computeWeek('2026-12-07', {}, aus), 'woche'), 'Johanna');
+});
+
+test('Ausfall-Nachricht nennt die faire Verteilung', async () => {
+  const { ausfallMessages } = await import('../src/messages.js');
+  const m = ausfallMessages(computeWeek('2026-12-21', { ausfall: true }, ['2026-11-30', '2026-12-21']));
+  assert.match(m.Leo.body, /Wochendienst inkl\. Küche/);
+  assert.match(m.Leo.body, /am seltensten Intensivputz/);
+  assert.match(m.Simon.body, /übernimmt fair verteilt Leo/);
 });

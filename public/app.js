@@ -481,9 +481,13 @@ function renderWeek() {
       ${contactLine}</div>`;
   } else if (w.plannedCleaner) {
     const isContact = state.me && state.me === contact;
+    const fairW = w.tasks.find((t) => t.key === 'woche');
     html += `<div class="banner"><p>${w.ausfall
       ? L('⚠️ <strong>Putzkraft fällt aus.</strong> In dieser Woche putzen wir selbst (Intensivputz). Ab der Woche danach ist der Plan eine Woche später dran.',
         "⚠️ <strong>Cleaner cancelled.</strong> This week we clean ourselves (deep clean). From the week after, the rota moves back one week.", `⚠️ <strong>Städhjälpen är inställd.</strong> Den här veckan städar vi själva (storstäd). Från veckan efter flyttas schemat en vecka framåt.`)
+        + (fairW && fairW.fairFor ? ` ${L(`💡 Fair verteilt: <strong>${esc(fairW.person)}</strong> hatte bisher am seltensten Intensivputz und ist diesmal dran. ${esc(fairW.fairFor)} macht den Wochendienst dafür in der Woche danach.`,
+          `💡 Shared fairly: <strong>${esc(fairW.person)}</strong> has had the fewest deep cleans so far and is on this time. ${esc(fairW.fairFor)} does the weekly duty the week after instead.`,
+          `💡 Rättvist fördelat: <strong>${esc(fairW.person)}</strong> har haft minst storstäd hittills och har det den här gången. ${esc(fairW.fairFor)} tar veckotjänsten veckan efter i stället.`)}` : '')
       : L(`🧹 <strong>Putzkraft kommt ${cleanerWhen(w)}</strong>${w.cleanerConfirmed ? ' ✓' : ' <span class="muted">(laut Plan, noch nicht bestätigt)</span>'} und putzt Bäder, Böden und Müll.`,
         `🧹 <strong>The cleaner comes ${cleanerWhen(w)}</strong>${w.cleanerConfirmed ? ' ✓' : ' <span class="muted">(as planned, not confirmed yet)</span>'} and cleans bathrooms, floors and bins.`, `🧹 <strong>Städhjälpen kommer ${cleanerWhen(w)}</strong>${w.cleanerConfirmed ? ' ✓' : ' <span class="muted">(enligt plan, inte bekräftat än)</span>'} och städar badrum, golv och sopor.`)}</p>
       ${isContact && !w.ausfall && !w.cleanerConfirmed ? `<p class="small">${L('<strong>Du stimmst die Termine mit der Putzkraft ab:</strong> Kommt sie diese Woche? Dann trag bitte Tag und Uhrzeit ein.', '<strong>You arrange the dates with the cleaner:</strong> Is she coming this week? Then please enter the day and time.', `<strong>Du bokar tider med städhjälpen:</strong> Kommer hon den här veckan? Fyll i så fall i dag och tid.`)}</p>` : ''}

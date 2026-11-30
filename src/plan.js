@@ -77,6 +77,10 @@ const INITIAL_QUEUES = {
 };
 export const ABSENT_MIN_DAYS = 4; // Wochendienst: wer mind. 4 Tage (Mo–So) weg ist, wird übersprungen und ist danach als Erstes dran
 export const BATH_ABSENT_MIN_DAYS = 7; // Baddienst: nur wer die ganze Woche weg ist
+// Putzkraft-Ausfall ab dieser Woche: Den Intensivputz übernimmt, wer bisher am seltensten
+// Intensivputz hatte (statt immer die Person, die zufällig die Putzkraft-Woche gehabt hätte).
+// Ausfälle davor bleiben, wie sie waren.
+export const FAIR_AUSFALL_FROM = '2026-12-07';
 
 /** An wie vielen Tagen (Mo–So) ist die Person in dieser Woche weg? */
 export function daysAway(name, monday, absences) {
@@ -114,9 +118,15 @@ export function simulate(ctx = {}, until) {
   const out = new Map();
   let prev = null;
   let bath = { vorne: null, hinten: null };
+  // Wie oft hatte wer schon Intensivputz (Wochendienst ohne Putzkraft), und wann zuletzt?
+  const intensive = new Map(); // Name -> { n, last }
+  const weekOv = ctx.ov || {}; // { monday: { swaps, gifts, movedTo, extra } } (optional)
   for (let m = CYCLE_START; m <= until; m = addDays(m, 7)) {
     const active = members.filter((x) => x.since <= m && (!x.until || x.until > m));
     const names = active.map((x) => x.name);
+    // Neue Mitglieder starten beim niedrigsten Stand, damit sie nicht alles nachholen müssen
+    const known = names.filter((n) => intensive.has(n)).map((n) => intensive.get(n).n);
+    for (const n of names) if (!intensive.has(n)) intensive.set(n, { n: known.length ? Math.min(...known) : 0, last: null });
     for (const key of ['woche', 'vorne', 'hinten']) {
       const fits = (n) => names.includes(n) && (key === 'woche' || active.find((x) => x.name === n).side === key);
       q[key] = q[key].filter(fits);
@@ -128,7 +138,10 @@ export function simulate(ctx = {}, until) {
     const e = weekIndex(m) - shift;
     let a;
     if (prev && e === prev.e) {
-      a = { ...prev }; // Woche nach Putzkraft-Ausfall: alles eine Woche später
+      // Woche nach Putzkraft-Ausfall: alles eine Woche später. Wurde der Intensivputz fair
+      // an jemand anderen gegeben, macht die eigentlich eingeplante Person jetzt ihren Dienst.
+      a = { ...prev, woche: prev.regular || prev.woche };
+      delete a.regular;
     } else {
       const woche = takeNext(q.woche, (n) => !away(n));
       for (const side of ['vorne', 'hinten']) {
@@ -137,11 +150,50 @@ export function simulate(ctx = {}, until) {
       }
       a = { woche, vorne: bath.vorne, hinten: bath.hinten };
     }
+    // Putzkraft fällt aus (auch wenn sie schon mehrmals hintereinander ausfällt)
+    if (a.woche && mod(e, 2) === 1 && ausfaelle.includes(m) && m >= FAIR_AUSFALL_FROM) {
+      const regular = a.woche;
+      const pickFair = fairPick(names, intensive, q.woche, {
+        ok: (n) => !away(n) && n !== regular,
+        notPrev: (n) => n !== prev?.woche, // möglichst nicht zwei Wochendienste direkt hintereinander
+        bathNow: (n) => n === a.vorne || n === a.hinten, // putzt diese Woche schon ein Bad
+      });
+      if (pickFair) a = { ...a, woche: pickFair, regular };
+    }
     a = { ...a, e, shift, people: names, away: names.filter(away) };
+    // Intensivputz mitzählen (wer ihn wirklich gemacht hat: Tausch zählt, 💛 Übernehmen nicht)
+    if (a.woche && isIntensive(m, e, ausfaelle, weekOv[m])) {
+      const o = weekOv[m] || {};
+      const who = o.swaps?.woche && !o.gifts?.woche ? o.swaps.woche : a.woche;
+      if (intensive.has(who)) intensive.set(who, { n: intensive.get(who).n + 1, last: m });
+    }
     out.set(m, a);
     prev = a;
   }
   return out;
+}
+
+/** Ist das eine Woche ohne Putzkraft (also Intensivputz für den Wochendienst)? Wie in computeWeek. */
+function isIntensive(m, e, ausfaelle, ov = {}) {
+  const planned = mod(e, 2) === 1;
+  if (planned) return ausfaelle.includes(m) || !!ov.movedTo;
+  return !(ov.extra && ov.extra.date >= m && ov.extra.date <= addDays(m, 6));
+}
+
+/**
+ * Wer bekommt den Intensivputz bei einem Ausfall? Wer bisher am seltensten Intensivputz hatte.
+ * Bei Gleichstand: wer diese Woche nicht schon ein Bad putzt, dann wer am längsten keinen hatte,
+ * dann wer laut Warteschlange erst am spätesten wieder dran wäre. Wer gerade Wochendienst hatte, kommt nur dran,
+ * wenn sonst niemand kann.
+ */
+function fairPick(names, intensive, queue, { ok, notPrev, bathNow }) {
+  let pool = names.filter(ok);
+  if (pool.some(notPrev)) pool = pool.filter(notPrev);
+  if (!pool.length) return null;
+  const pos = (n) => (queue.includes(n) ? queue.indexOf(n) : queue.length);
+  const st = (n) => intensive.get(n) || { n: 0, last: null };
+  return [...pool].sort((x, y) => st(x).n - st(y).n || bathNow(x) - bathNow(y)
+    || (st(x).last || '').localeCompare(st(y).last || '') || pos(y) - pos(x))[0];
 }
 
 /** Besetzung vor dem Zyklusstart (nur für die Anzeige der Vorwoche). */
@@ -185,7 +237,8 @@ export function computeWeek(monday, ov = {}, ctx = {}) {
   if (firstOfMonth) wItems.push({ id: 'spuelbuerste', short: 'Neue Spülbürste', label: 'Neue Spülbürste kaufen (Monatswechsel)' });
   if (!cleaner) wItems.push(...WOCHE_EXTRA);
   if (asg.woche) {
-    tasks.push({ key: 'woche', title: 'Wochendienst', person: swaps.woche || asg.woche, planned: asg.woche, gift: !!(gifts.woche && swaps.woche), items: wItems });
+    // fairFor: Putzkraft-Ausfall, der Intensivputz wurde fair verteilt; eigentlich wäre diese Person dran gewesen
+    tasks.push({ key: 'woche', title: 'Wochendienst', person: swaps.woche || asg.woche, planned: asg.woche, gift: !!(gifts.woche && swaps.woche), fairFor: ausfall && asg.regular ? asg.regular : null, items: wItems });
   }
 
   // Bäder: geputzt wird in der Woche ohne Putzkraft, Klopapier gilt beide Wochen
